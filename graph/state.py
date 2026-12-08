@@ -30,6 +30,28 @@ SpeakerStatus = Literal[
     "multiple_speakers",
     "uncertain",
 ]
+AccentClassificationStatus = Literal[
+    "success",
+    "ambiguous",
+    "insufficient_evidence",
+    "retryable_failure",
+    "terminal_failure",
+]
+
+
+AccentConfidenceBand = Literal[
+    "low",
+    "medium",
+    "high",
+]
+
+
+AccentEvidenceAgreement = Literal[
+    "agreeing",
+    "mixed",
+    "conflicting",
+    "acoustic_only",
+]
 
 
 class AccentDetectionState(
@@ -292,10 +314,69 @@ class AccentDetectionState(
     join_linguistic_status: str | None
     join_acoustic_status: str | None
 
-    # Temporary field for Phase 2 testing. Agent 5 will eventually
-    # consume the joined linguistic and acoustic branch results.
+    # Indicates that the joined Agent 3 and Agent 4 evidence is
+    # ready for Agent 5.
     joined_evidence_ready: bool
+        # =========================================================
+    # Agent 5: Accent Classification Agent
+    #
+    # Agent 5 runs after the Agent 3 and Agent 4 join.
+    # It uses selected_speech.wav as the primary evidence and
+    # validated linguistic evidence as optional secondary input.
+    # =========================================================
 
+    # Complete serialized Agent 5 result.
+    accent_classification_result: (
+        dict[str, Any] | None
+    )
+
+    accent_classification_status: (
+        AccentClassificationStatus | None
+    )
+
+    # Final deterministic decision.
+    predicted_accent: str | None
+
+    accent_confidence_band: (
+        AccentConfidenceBand | None
+    )
+
+    # Ranked hypotheses returned by Agent 5.
+    accent_hypotheses: list[
+        dict[str, Any]
+    ]
+
+    accent_top_support_score: float | None
+    accent_second_support_score: float | None
+    accent_top_two_margin: float | None
+
+    # Evidence references validated by Agent 5.
+    accent_supporting_evidence_ids: list[str]
+    accent_conflicting_evidence_ids: list[str]
+
+    accent_evidence_agreement: (
+        AccentEvidenceAgreement | None
+    )
+
+    # Evidence reliability carried into the final result.
+    accent_acoustic_reliability: float | None
+    accent_linguistic_reliability: float | None
+
+    # Explanation and review state.
+    accent_explanation: str | None
+    accent_requires_review: bool
+
+    # Gemini attempt count:
+    # 1 = initial call
+    # 2 = one correction retry
+    accent_estimation_attempt_count: int
+
+    # Agent 5 diagnostics.
+    accent_warnings: list[str]
+    accent_limitations: list[str]
+
+    # Branch-specific Agent 5 technical error.
+    accent_error: dict[str, Any] | None
     # =========================================================
     # Controlled workflow errors
     #

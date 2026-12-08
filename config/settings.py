@@ -552,11 +552,78 @@ class Settings(BaseSettings):
         ge=0.0,
         le=1.0,
     )
-    gemini_api_key: str | None = None
-
+    # ---------------------------------------------------------
+    # Agent 5: Accent classification
+    # ---------------------------------------------------------
     accent_classification_model_name: str = (
        "gemini-2.5-flash"
-)
+    )
+
+
+    accent_allowed_labels: tuple[str, ...] = (
+    "american_english",
+    "british_english",
+    "indian_english",
+    "australian_english",
+    "other",
+    "uncertain",
+    )
+
+
+    accent_minimum_usable_speech_seconds: float = Field(
+    default=10.0,
+    gt=0.0,
+    le=600.0,
+    )
+
+
+    accent_minimum_audio_quality_score: float = Field(
+    default=0.50,
+    ge=0.0,
+    le=1.0,
+    )
+
+
+    accent_minimum_acoustic_reliability: float = Field(
+    default=0.50,
+    ge=0.0,
+    le=1.0,
+    )
+
+
+    accent_minimum_top_support_score: float = Field(
+    default=0.60,
+    ge=0.0,
+    le=1.0,
+    )
+
+
+    accent_minimum_top_two_margin: float = Field(
+    default=0.15,
+    ge=0.0,
+    le=1.0,
+    )
+
+
+    maximum_accent_estimation_attempts: int = Field(
+    default=2,
+    ge=1,
+    le=2,
+    )
+
+
+    accent_estimation_temperature: float = Field(
+    default=0.10,
+    ge=0.0,
+    le=1.0,
+    )
+
+
+    accent_estimation_timeout_seconds: int = Field(
+    default=300,
+    ge=30,
+    le=1800,
+    )
 
     # ---------------------------------------------------------
     # Field validators
@@ -731,7 +798,63 @@ class Settings(BaseSettings):
             )
 
         return unique_domains
+    @field_validator(
+      "accent_classification_model_name"
+    )
+    @classmethod
+    def validate_accent_model_name(
+      cls,
+      value: str,
+    ) -> str:
+       """Reject an empty Agent 5 model name."""
 
+       normalized_value = value.strip()
+
+       if not normalized_value:
+        raise ValueError(
+            "accent_classification_model_name "
+            "cannot be empty."
+        )
+
+        return normalized_value
+
+
+    @field_validator(
+      "accent_allowed_labels"
+    )
+    @classmethod
+    def normalize_accent_labels(
+       cls,
+       labels: tuple[str, ...],
+    ) -> tuple[str, ...]:
+        """Normalize and validate Agent 5 accent labels."""
+
+        normalized_labels = tuple(
+            dict.fromkeys(
+               label.strip().lower()
+               for label in labels
+               if label.strip()
+            )
+        )
+
+        if not normalized_labels:
+            raise ValueError(
+              "At least one accent label is required."
+            )
+
+        if "other" not in normalized_labels:
+            raise ValueError(
+               "accent_allowed_labels must include "
+                "'other'."
+            )
+
+        if "uncertain" not in normalized_labels:
+           raise ValueError(
+              "accent_allowed_labels must include "
+               "'uncertain'."
+            )
+
+        return normalized_labels
     # ---------------------------------------------------------
     # Cross-field validation
     # ---------------------------------------------------------
@@ -939,9 +1062,34 @@ class Settings(BaseSettings):
                 "minimum_acoustic_reliability cannot "
                 "exceed strong_acoustic_reliability."
             )
-
+        if (
+           self.accent_minimum_usable_speech_seconds
+           > self.acoustic_maximum_analyzed_speech_seconds
+        ):
+          raise ValueError(
+        "accent_minimum_usable_speech_seconds "
+        "cannot exceed "
+        "acoustic_maximum_analyzed_speech_seconds."
+        )
+        
+        if (
+            self.accent_minimum_acoustic_reliability
+            < self.minimum_acoustic_reliability
+        ):
+            raise ValueError(
+                "accent_minimum_acoustic_reliability "
+                "cannot be lower than "
+                "minimum_acoustic_reliability."
+            )
+        if (
+                self.accent_minimum_top_two_margin
+                > self.accent_minimum_top_support_score
+            ):
+                raise ValueError(
+                    "accent_minimum_top_two_margin cannot "
+                    "exceed accent_minimum_top_support_score."
+                )
         return self
-
     # ---------------------------------------------------------
     # Computed settings and helpers
     # ---------------------------------------------------------

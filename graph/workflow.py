@@ -50,6 +50,8 @@ from models.error_models import (
     create_linguistic_analysis_error,
     create_transcription_error,
     create_video_processing_error,
+    AccentClassificationErrorCode,
+    create_accent_classification_error,
 )
 from models.linguistic_models import (
     LinguisticAnalysisRequest,
@@ -65,7 +67,25 @@ from models.video_models import (
     VideoProcessingRequest,
     VideoProcessingResult,
 )
-
+from models.accent_classification_models import (
+    AccentEvidenceReference,
+)
+from agents.accent_classification_agent import (
+    run_accent_classification_agent,
+)
+from graph.routing import (
+    route_after_accent_classification,
+    route_after_acoustic_analysis,
+    route_after_linguistic_analysis,
+    route_after_parallel_join,
+    route_after_speech_to_text,
+    route_after_video_processing,
+)
+from models.accent_classification_models import (
+    AccentClassificationRequest,
+    AccentClassificationResult,
+    AccentEvidenceReference,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +117,12 @@ ACOUSTIC_BRANCH_COMPLETE_NODE = (
 PARALLEL_JOIN_NODE = (
     "parallel_classification_join"
 )
-
+ACCENT_CLASSIFICATION_NODE = (
+    "accent_classification_agent"
+)
+PARALLEL_FAN_OUT_NODE = (
+    "parallel_fan_out"
+)
 
 def _append_error(
     state: AccentDetectionState,
@@ -404,6 +429,78 @@ def _build_invalid_acoustic_state_update(
         ),
         "acoustic_error": error_data,
     }
+def _build_invalid_accent_state_update(
+    state: AccentDetectionState,
+    message: str,
+) -> dict[str, Any]:
+    """Build a controlled invalid Agent 5 update."""
+
+    request_id = state.get(
+        "request_id",
+        "unknown_request",
+    )
+
+    error = create_accent_classification_error(
+        component=ACCENT_CLASSIFICATION_NODE,
+        error_code=(
+            AccentClassificationErrorCode
+            .INVALID_REQUEST
+        ),
+        message=message,
+        user_message=(
+            "The accent-classification request is invalid."
+        ),
+        retryable=False,
+    )
+
+    error_data = error.model_dump(
+        mode="json"
+    )
+
+    result = AccentClassificationResult(
+        status="terminal_failure",
+        request_id=request_id,
+        predicted_accent=None,
+        confidence_band="low",
+        hypotheses=[],
+        top_support_score=0.0,
+        second_support_score=0.0,
+        top_two_margin=0.0,
+        supporting_evidence_ids=[],
+        conflicting_evidence_ids=[],
+        acoustic_reliability=0.0,
+        linguistic_reliability=None,
+        evidence_agreement="acoustic_only",
+        explanation=(
+            "Accent classification could not be completed."
+        ),
+        requires_review=False,
+        attempt_count=0,
+        warnings=[],
+        limitations=[],
+        error=error,
+    )
+
+    return {
+        "current_agent": (
+            ACCENT_CLASSIFICATION_NODE
+        ),
+        "workflow_status": "terminal_failure",
+        "accent_classification_status": (
+            "terminal_failure"
+        ),
+        "accent_classification_result": (
+            result.model_dump(
+                mode="json"
+            )
+        ),
+        "accent_error": error_data,
+        "latest_error": error_data,
+        "errors": _append_error(
+            state=state,
+            error=error_data,
+        ),
+    }
 
 def parallel_fan_out_node(
     state: AccentDetectionState,
@@ -424,6 +521,7 @@ def parallel_fan_out_node(
     )
 
     return {}
+
 def video_processing_node(
     state: AccentDetectionState,
 ) -> dict[str, Any]:
@@ -627,17 +725,7 @@ def video_processing_node(
             error=error_data,
         ),
     }
-VIDEO_PROCESSING_NODE = (
-    "video_processing_agent"
-)
 
-PARALLEL_FAN_OUT_NODE = (
-    "parallel_fan_out"
-)
-
-SPEECH_TO_TEXT_NODE = (
-    "speech_to_text_agent"
-)
 
 def speech_to_text_node(
     state: AccentDetectionState,
@@ -1732,7 +1820,816 @@ def parallel_join_node(
         update["latest_error"] = None
 
     return update
+def _normalize_evidence_item(
+    *,
+    evidence: dict[str, Any],
+    source: str,
+    default_reliability: float,
+) -> AccentEvidenceReference | None:
+    """Convert Agent 3 or Agent 4 evidence to Agent 5 format."""
 
+    evidence_id = evidence.get(
+        "evidence_id"
+    )
+
+    if (
+        not isinstance(
+            evidence_id,
+            str,
+        )
+        or not evidence_id.strip()
+    ):
+        return None
+
+    evidence_type = (
+        evidence.get(
+            "evidence_type"
+        )
+        or evidence.get(
+            "feature_type"
+        )
+        or evidence.get(
+            "category"
+        )
+        or "unspecified"
+    )
+
+    summary = (
+        evidence.get(
+            "summary"
+        )
+        or evidence.get(
+            "description"
+        )
+        or evidence.get(
+            "claim"
+        )
+        or evidence.get(
+            "observation"
+        )
+        or (
+            f"Validated {source} evidence "
+            f"{evidence_id}."
+        )
+    )
+
+    reliability = evidence.get(
+        "reliability"
+    )
+
+    if reliability is None:
+        reliability = evidence.get(
+            "reliability_score"
+        )
+
+    if (
+        not isinstance(
+            reliability,
+            (int, float),
+        )
+        or isinstance(
+            reliability,
+            bool,
+        )
+        or not math.isfinite(
+            float(reliability)
+        )
+    ):
+        reliability = default_reliability
+
+    reliability = max(
+        0.0,
+        min(
+            1.0,
+            float(reliability),
+        ),
+    )
+
+    raw_segment_ids = evidence.get(
+        "segment_ids"
+    )
+
+    if not isinstance(
+        raw_segment_ids,
+        list,
+    ):
+        segment_id = evidence.get(
+            "segment_id"
+        )
+
+        raw_segment_ids = (
+            [segment_id]
+            if (
+                isinstance(
+                    segment_id,
+                    str,
+                )
+                and segment_id.strip()
+            )
+            else []
+        )
+
+    raw_limitations = evidence.get(
+        "limitations"
+    )
+
+    if not isinstance(
+        raw_limitations,
+        list,
+    ):
+        raw_limitations = []
+
+    try:
+        return AccentEvidenceReference(
+            evidence_id=(
+                evidence_id.strip()
+            ),
+            source=source,
+            evidence_type=str(
+                evidence_type
+            ),
+            summary=str(
+                summary
+            ),
+            reliability=reliability,
+            segment_ids=[
+                segment_id.strip()
+                for segment_id
+                in raw_segment_ids
+                if (
+                    isinstance(
+                        segment_id,
+                        str,
+                    )
+                    and segment_id.strip()
+                )
+            ],
+            limitations=[
+                limitation.strip()
+                for limitation
+                in raw_limitations
+                if (
+                    isinstance(
+                        limitation,
+                        str,
+                    )
+                    and limitation.strip()
+                )
+            ],
+        )
+
+    except ValidationError:
+        logger.exception(
+            "Agent 5 evidence conversion failed for %s",
+            evidence_id,
+        )
+
+        return None
+
+
+def _build_agent5_evidence_inventory(
+    state: AccentDetectionState,
+) -> list:
+    """Build the evidence inventory consumed by Agent 5."""
+
+    acoustic_reliability = state.get(
+        "acoustic_reliability_score"
+    )
+
+    if (
+        not isinstance(
+            acoustic_reliability,
+            (int, float),
+        )
+        or isinstance(
+            acoustic_reliability,
+            bool,
+        )
+        or not math.isfinite(
+            float(acoustic_reliability)
+        )
+    ):
+        acoustic_reliability = 0.0
+
+    acoustic_reliability = max(
+        0.0,
+        min(
+            1.0,
+            float(acoustic_reliability),
+        ),
+    )
+    linguistic_evidence = (
+        state.get(
+            "linguistic_evidence"
+        )
+        or []
+    )
+    linguistic_reliability = state.get(
+        "linguistic_overall_quality"
+    )
+
+    if (
+        not linguistic_evidence
+        or not isinstance(
+            linguistic_reliability,
+            (int, float),
+        )
+        or isinstance(
+            linguistic_reliability,
+            bool,
+        )
+        or not math.isfinite(
+            float(linguistic_reliability)
+        )
+    ):
+        linguistic_reliability = None
+    else:
+        linguistic_reliability = max(
+            0.0,
+            min(
+                1.0,
+                float(linguistic_reliability),
+            ),
+        )
+
+    normalized_evidence: list[
+        AccentEvidenceReference
+    ] = []
+
+    for evidence in (
+        state.get(
+            "acoustic_evidence"
+        )
+        or []
+    ):
+        if not isinstance(
+            evidence,
+            dict,
+        ):
+            continue
+
+        normalized_item = (
+            _normalize_evidence_item(
+                evidence=evidence,
+                source="acoustic",
+                default_reliability=(
+                    acoustic_reliability
+                ),
+            )
+        )
+
+        if normalized_item is not None:
+            normalized_evidence.append(
+                normalized_item
+            )
+
+    for evidence in (
+        state.get(
+            "linguistic_evidence"
+        )
+        or []
+    ):
+        if not isinstance(
+            evidence,
+            dict,
+        ):
+            continue
+
+        normalized_item = (
+            _normalize_evidence_item(
+                evidence=evidence,
+                source="linguistic",
+                default_reliability=(
+                    linguistic_reliability
+                ),
+            )
+        )
+
+        if normalized_item is not None:
+            normalized_evidence.append(
+                normalized_item
+            )
+
+    unique_evidence: dict[
+        str,
+        AccentEvidenceReference,
+    ] = {}
+
+    for evidence in normalized_evidence:
+        if (
+            evidence.evidence_id
+            in unique_evidence
+        ):
+            logger.warning(
+                "Duplicate Agent 5 evidence ID ignored: %s",
+                evidence.evidence_id,
+            )
+
+            continue
+
+        unique_evidence[
+            evidence.evidence_id
+        ] = evidence
+
+    return list(
+        unique_evidence.values()
+    )
+
+
+def _build_agent5_evidence_inventory(
+    state: AccentDetectionState,
+) -> list:
+    """Build the evidence inventory consumed by Agent 5."""
+
+    acoustic_reliability = state.get(
+        "acoustic_reliability_score"
+    )
+
+    if not isinstance(
+        acoustic_reliability,
+        (int, float),
+    ):
+        acoustic_reliability = 0.0
+
+    linguistic_reliability = state.get(
+        "linguistic_overall_quality"
+    )
+
+    if not isinstance(
+        linguistic_reliability,
+        (int, float),
+    ):
+        linguistic_reliability = 0.0
+
+    normalized_evidence: list[
+        AccentEvidenceReference
+    ] = []
+
+    for evidence in (
+        state.get(
+            "acoustic_evidence"
+        )
+        or []
+    ):
+        if not isinstance(
+            evidence,
+            dict,
+        ):
+            continue
+
+        normalized_item = (
+            _normalize_evidence_item(
+                evidence=evidence,
+                source="acoustic",
+                default_reliability=float(
+                    acoustic_reliability
+                ),
+            )
+        )
+
+        if normalized_item is not None:
+            normalized_evidence.append(
+                normalized_item
+            )
+
+    for evidence in (
+        state.get(
+            "linguistic_evidence"
+        )
+        or []
+    ):
+        if not isinstance(
+            evidence,
+            dict,
+        ):
+            continue
+
+        normalized_item = (
+            _normalize_evidence_item(
+                evidence=evidence,
+                source="linguistic",
+                default_reliability=float(
+                    linguistic_reliability
+                ),
+            )
+        )
+
+        if normalized_item is not None:
+            normalized_evidence.append(
+                normalized_item
+            )
+
+    unique_evidence: dict[
+        str,
+        AccentEvidenceReference,
+    ] = {}
+
+    for evidence in normalized_evidence:
+        if (
+            evidence.evidence_id
+            not in unique_evidence
+        ):
+            unique_evidence[
+                evidence.evidence_id
+            ] = evidence
+
+    return list(
+        unique_evidence.values()
+    )
+def accent_classification_node(
+    state: AccentDetectionState,
+) -> dict[str, Any]:
+    """Run Agent 5 and serialize its result."""
+
+    logger.info(
+        "Accent Classification graph node started"
+    )
+
+    request_id = state.get(
+        "request_id"
+    )
+
+    if (
+        not isinstance(
+            request_id,
+            str,
+        )
+        or not request_id.strip()
+    ):
+        return _build_invalid_accent_state_update(
+            state=state,
+            message=(
+                "The graph state does not contain "
+                "request_id."
+            ),
+        )
+
+    parallel_join_complete = state.get(
+        "parallel_join_complete"
+    )
+
+    joined_evidence_ready = state.get(
+        "joined_evidence_ready"
+    )
+
+    acoustic_status = state.get(
+        "acoustic_analysis_status"
+    )
+
+    linguistic_status = state.get(
+        "linguistic_analysis_status"
+    )
+
+    selected_audio_path = state.get(
+        "acoustic_selected_audio_path"
+    )
+
+    selected_segment_ids = (
+        state.get(
+            "acoustic_selected_segment_ids"
+        )
+        or []
+    )
+
+    usable_speech_seconds = state.get(
+        "acoustic_usable_speech_seconds"
+    )
+
+    audio_quality_score = state.get(
+        "acoustic_audio_quality_score"
+    )
+
+    acoustic_reliability = state.get(
+        "acoustic_reliability_score"
+    )
+
+    speaker_status = state.get(
+        "acoustic_speaker_status"
+    )
+
+    if not isinstance(
+        parallel_join_complete,
+        bool,
+    ):
+        return _build_invalid_accent_state_update(
+            state=state,
+            message=(
+                "parallel_join_complete is missing or "
+                "invalid."
+            ),
+        )
+
+    if not isinstance(
+        joined_evidence_ready,
+        bool,
+    ):
+        return _build_invalid_accent_state_update(
+            state=state,
+            message=(
+                "joined_evidence_ready is missing or "
+                "invalid."
+            ),
+        )
+
+    if (
+        not isinstance(
+            acoustic_status,
+            str,
+        )
+        or not acoustic_status
+    ):
+        return _build_invalid_accent_state_update(
+            state=state,
+            message=(
+                "acoustic_analysis_status is missing."
+            ),
+        )
+
+    if (
+        not isinstance(
+            linguistic_status,
+            str,
+        )
+        or not linguistic_status
+    ):
+        return _build_invalid_accent_state_update(
+            state=state,
+            message=(
+                "linguistic_analysis_status is missing."
+            ),
+        )
+
+    if (
+        usable_speech_seconds is None
+        or not isinstance(
+            usable_speech_seconds,
+            (int, float),
+        )
+        or isinstance(
+            usable_speech_seconds,
+            bool,
+        )
+    ):
+        usable_speech_seconds = 0.0
+
+    if (
+        audio_quality_score is None
+        or not isinstance(
+            audio_quality_score,
+            (int, float),
+        )
+        or isinstance(
+            audio_quality_score,
+            bool,
+        )
+    ):
+        audio_quality_score = 0.0
+
+    if (
+        acoustic_reliability is None
+        or not isinstance(
+            acoustic_reliability,
+            (int, float),
+        )
+        or isinstance(
+            acoustic_reliability,
+            bool,
+        )
+    ):
+        acoustic_reliability = 0.0
+
+    linguistic_reliability = state.get(
+        "linguistic_overall_quality"
+    )
+
+    if not isinstance(
+        linguistic_reliability,
+        (int, float),
+    ):
+        linguistic_reliability = None
+
+    available_evidence = (
+        _build_agent5_evidence_inventory(
+            state
+        )
+    )
+
+    try:
+        request = AccentClassificationRequest(
+            request_id=request_id,
+            parallel_join_complete=(
+                parallel_join_complete
+            ),
+            joined_evidence_ready=(
+                joined_evidence_ready
+            ),
+            acoustic_analysis_status=(
+                acoustic_status
+            ),
+            linguistic_analysis_status=(
+                linguistic_status
+            ),
+            selected_audio_path=(
+                Path(
+                    selected_audio_path
+                )
+                if isinstance(
+                    selected_audio_path,
+                    str,
+                )
+                and selected_audio_path.strip()
+                else None
+            ),
+            selected_segment_ids=list(
+                selected_segment_ids
+            ),
+            usable_speech_seconds=float(
+                usable_speech_seconds
+            ),
+            audio_quality_score=float(
+                audio_quality_score
+            ),
+            acoustic_reliability=float(
+                acoustic_reliability
+            ),
+            speaker_status=(
+                speaker_status
+                if speaker_status
+                in {
+                    "single_speaker",
+                    "multiple_speakers",
+                    "uncertain",
+                }
+                else "uncertain"
+            ),
+            transcription_quality_score=(
+                state.get(
+                    "transcription_quality_score"
+                )
+            ),
+            linguistic_reliability=(
+                linguistic_reliability
+            ),
+            available_evidence=(
+                available_evidence
+            ),
+            warnings=_normalize_messages(
+                list(
+                    state.get(
+                        "join_warnings"
+                    )
+                    or []
+                ),
+                list(
+                    state.get(
+                        "acoustic_warnings"
+                    )
+                    or []
+                ),
+                list(
+                    state.get(
+                        "linguistic_warnings"
+                    )
+                    or []
+                ),
+            ),
+            limitations=_normalize_messages(
+                list(
+                    state.get(
+                        "join_limitations"
+                    )
+                    or []
+                ),
+                list(
+                    state.get(
+                        "acoustic_limitations"
+                    )
+                    or []
+                ),
+                list(
+                    state.get(
+                        "linguistic_limitations"
+                    )
+                    or []
+                ),
+            ),
+        )
+
+    except ValidationError as exc:
+        return _build_invalid_accent_state_update(
+            state=state,
+            message=(
+                "The Accent Classification request could "
+                "not be created from graph state: "
+                f"{exc}"
+            ),
+        )
+
+    result = run_accent_classification_agent(
+        request
+    )
+
+    result_data = result.model_dump(
+        mode="json"
+    )
+
+    update: dict[str, Any] = {
+        "current_agent": (
+            ACCENT_CLASSIFICATION_NODE
+        ),
+        "workflow_status": result.status,
+        "accent_classification_status": (
+            result.status
+        ),
+        "accent_classification_result": (
+            result_data
+        ),
+        "predicted_accent": (
+            result.predicted_accent
+        ),
+        "accent_confidence_band": (
+            result.confidence_band
+        ),
+        "accent_hypotheses": [
+            hypothesis.model_dump(
+                mode="json"
+            )
+            for hypothesis
+            in result.hypotheses
+        ],
+        "accent_top_support_score": (
+            result.top_support_score
+        ),
+        "accent_second_support_score": (
+            result.second_support_score
+        ),
+        "accent_top_two_margin": (
+            result.top_two_margin
+        ),
+        "accent_supporting_evidence_ids": list(
+            result.supporting_evidence_ids
+        ),
+        "accent_conflicting_evidence_ids": list(
+            result.conflicting_evidence_ids
+        ),
+        "accent_evidence_agreement": (
+            result.evidence_agreement
+        ),
+        "accent_acoustic_reliability": (
+            result.acoustic_reliability
+        ),
+        "accent_linguistic_reliability": (
+            result.linguistic_reliability
+        ),
+        "accent_explanation": (
+            result.explanation
+        ),
+        "accent_requires_review": (
+            result.requires_review
+        ),
+        "accent_estimation_attempt_count": (
+            result.attempt_count
+        ),
+        "accent_warnings": list(
+            result.warnings
+        ),
+        "accent_limitations": list(
+            result.limitations
+        ),
+        "accent_error": (
+            result.error.model_dump(
+                mode="json"
+            )
+            if result.error is not None
+            else None
+        ),
+    }
+
+    if result.error is not None:
+        error_data = result.error.model_dump(
+            mode="json"
+        )
+
+        update["latest_error"] = (
+            error_data
+        )
+
+        update["errors"] = _append_error(
+            state=state,
+            error=error_data,
+        )
+
+    else:
+        update["latest_error"] = None
+
+    logger.info(
+        "Accent Classification graph node completed: "
+        "status=%s, predicted_accent=%s",
+        result.status,
+        result.predicted_accent,
+    )
+
+    return update
 
 @lru_cache(maxsize=1)
 def build_workflow() -> CompiledStateGraph:
@@ -1807,6 +2704,10 @@ def build_workflow() -> CompiledStateGraph:
     workflow.add_node(
         PARALLEL_JOIN_NODE,
         parallel_join_node,
+    )
+    workflow.add_node(
+            ACCENT_CLASSIFICATION_NODE,
+            accent_classification_node,
     )
 
     # ---------------------------------------------------------
@@ -1926,12 +2827,22 @@ def build_workflow() -> CompiledStateGraph:
         PARALLEL_JOIN_NODE,
         route_after_parallel_join,
         {
-            "continue_to_agent5": END,
+            "continue_to_agent5": (
+                ACCENT_CLASSIFICATION_NODE
+            ),
             "generate_failure_report": END,
             "wait_for_parallel_branches": END,
         },
     )
-
+    workflow.add_conditional_edges(
+        ACCENT_CLASSIFICATION_NODE,
+        route_after_accent_classification,
+        {
+            # Agent 6 is temporarily replaced by END.
+            "continue_to_agent6": END,
+            "generate_failure_report": END,
+        },
+    )
     compiled_workflow = (
         workflow.compile()
     )
@@ -2048,7 +2959,26 @@ def create_initial_state(
         join_errors=[],
         join_linguistic_status=None,
         join_acoustic_status=None,
-
+                # Agent 5.
+        accent_classification_result=None,
+        accent_classification_status=None,
+        predicted_accent=None,
+        accent_confidence_band=None,
+        accent_hypotheses=[],
+        accent_top_support_score=None,
+        accent_second_support_score=None,
+        accent_top_two_margin=None,
+        accent_supporting_evidence_ids=[],
+        accent_conflicting_evidence_ids=[],
+        accent_evidence_agreement=None,
+        accent_acoustic_reliability=None,
+        accent_linguistic_reliability=None,
+        accent_explanation=None,
+        accent_requires_review=False,
+        accent_estimation_attempt_count=0,
+        accent_warnings=[],
+        accent_limitations=[],
+        accent_error=None,
         # Shared workflow errors.
         errors=[],
         latest_error=None,

@@ -1,0 +1,64 @@
+{
+  "status": "success",
+  "model_name": "en_core_web_sm",
+  "candidates": [
+    {
+      "candidate": {
+        "candidate_id": "candidate_1",
+        "evidence_type": "grammar",
+        "observation": "Omission of the indefinite article before a singular countable noun predicate ('fish out of water')",
+        "transcript_text": "I was fish out of water",
+        "segment_id": "segment_24",
+        "suggested_varieties": [],
+        "explanation": "The idiom 'fish out of water' is used without the expected indefinite article 'a', which may be a characteristic feature of colloquial or fast-paced speech in certain contexts.",
+        "is_quoted_or_scripted": true,
+        "possible_transcription_error": true,
+        "is_generic_expression": false
+      },
+      "verified": true,
+      "structure_confirmed": true,
+      "occurrences": [
+        {
+          "segment_id": "segment_24",
+          "matched_text": "I was fish out of water",
+          "normalized_text": "i was fish out of water",
+          "sentence_text": "I was fish out of water.",
+          "start_seconds": 265.6,
+          "end_seconds": 267.0,
+          "token_start_index": 0,
+          "token_end_index": 6,
+          "lemmas": [
+            "i",
+            "be",
+            "fish",
+            "out",
+            "of",
+            "water"
+          ],
+          "pos_tags": [
+            "PRON",
+            "AUX",
+            "NOUN",
+            "ADP",
+            "ADP",
+            "NOUN"
+          ],
+          "dependency_labels": [
+            "nsubjpass",
+            "auxpass",
+            "ROOT",
+            "prep",
+            "prep",
+            "pobj"
+          ]
+        }
+      ],
+      "independent_occurrence_count": 1,
+      "duplicate_or_replayed_occurrences": 0,
+      "verification_warnings": [],
+      "rejection_reason": null
+    }
+  ],
+  "warnings": [],
+  "error": null
+}

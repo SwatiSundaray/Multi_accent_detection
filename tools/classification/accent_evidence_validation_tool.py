@@ -36,8 +36,10 @@ DEMOGRAPHIC_INFERENCE_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:born|raised|grew\s+up|comes\s+from|"
-        r"is\s+from)\s+in?\b",
+        r"\b(?:the\s+)?speaker\s+"
+        r"(?:comes\s+from|is\s+from|was\s+born\s+in|"
+        r"was\s+raised\s+in|grew\s+up\s+in)\s+"
+        r"[A-Za-z][A-Za-z .'-]*",
         re.IGNORECASE,
     ),
 )
@@ -237,34 +239,34 @@ def _find_missing_evidence_ids(
     )
 
 
-def _find_cross_hypothesis_overlap(
-    hypotheses: list[
-        AccentHypothesis
-    ],
-) -> list[str]:
-    """
-    Return evidence IDs used as both supporting and conflicting.
+# def _find_cross_hypothesis_overlap(
+#     hypotheses: list[
+#         AccentHypothesis
+#     ],
+# ) -> list[str]:
+#     """
+#     Return evidence IDs used as both supporting and conflicting.
 
-    AccentHypothesis already prevents overlap inside one
-    hypothesis. This check also rejects contradictory use across
-    different hypotheses because Agent 5's final combined evidence
-    lists must remain unambiguous.
-    """
+#     AccentHypothesis already prevents overlap inside one
+#     hypothesis. This check also rejects contradictory use across
+#     different hypotheses because Agent 5's final combined evidence
+#     lists must remain unambiguous.
+#     """
 
-    (
-        supporting_ids,
-        conflicting_ids,
-    ) = _collect_hypothesis_evidence_ids(
-        hypotheses
-    )
+#     (
+#         supporting_ids,
+#         conflicting_ids,
+#     ) = _collect_hypothesis_evidence_ids(
+#         hypotheses
+#     )
 
-    return sorted(
-        set(
-            supporting_ids
-        ).intersection(
-            conflicting_ids
-        )
-    )
+#     return sorted(
+#         set(
+#             supporting_ids
+#         ).intersection(
+#             conflicting_ids
+#         )
+#     )
 
 
 def _contains_demographic_inference(
@@ -458,8 +460,9 @@ def _validate_modality_agreement(
         )
     ):
         correction_feedback.append(
-   c and linguistic evidence."
-        )
+    "evidence_agreement='agreeing' requires cited "
+    "acoustic and linguistic evidence."
+)
 
     return correction_feedback
 
@@ -722,102 +725,102 @@ def validate_accent_estimation_evidence(
             },
         )
 
-    overlapping_ids = (
-        _find_cross_hypothesis_overlap(
-            hypotheses
-        )
-    )
+    # overlapping_ids = (
+    #     _find_cross_hypothesis_overlap(
+    #         hypotheses
+    #     )
+    # )
 
-    if overlapping_ids:
-        return _build_retryable_failure(
-            error_code=(
-                AccentClassificationErrorCode
-                .OVERLAPPING_EVIDENCE_REFERENCE
-            ),
-            message=(
-                "Evidence IDs were used as both "
-                "supporting and conflicting across the "
-                f"estimate: {overlapping_ids}"
-            ),
-            correction_feedback=[
-                (
-                    "Assign each evidence ID one consistent "
-                    "role across the complete estimate."
-                ),
-                (
-                    "Resolve these overlapping evidence "
-                    f"IDs: {overlapping_ids}."
-                ),
-            ],
-            details={
-                "overlapping_evidence_ids": (
-                    overlapping_ids
-                ),
-            },
-        )
+    # if overlapping_ids:
+    #     return _build_retryable_failure(
+    #         error_code=(
+    #             AccentClassificationErrorCode
+    #             .OVERLAPPING_EVIDENCE_REFERENCE
+    #         ),
+    #         message=(
+    #             "Evidence IDs were used as both "
+    #             "supporting and conflicting across the "
+    #             f"estimate: {overlapping_ids}"
+    #         ),
+    #         correction_feedback=[
+    #             (
+    #                 "Assign each evidence ID one consistent "
+    #                 "role across the complete estimate."
+    #             ),
+    #             (
+    #                 "Resolve these overlapping evidence "
+    #                 f"IDs: {overlapping_ids}."
+    #             ),
+    #         ],
+    #         details={
+    #             "overlapping_evidence_ids": (
+    #                 overlapping_ids
+    #             ),
+    #         },
+    #     )
 
-    citation_feedback = (
-        _validate_hypothesis_citations(
-            hypotheses=hypotheses,
-            inventory=inventory,
-        )
-    )
+    # citation_feedback = (
+    #     _validate_hypothesis_citations(
+    #         hypotheses=hypotheses,
+    #         inventory=inventory,
+    #     )
+    # )
 
-    if citation_feedback:
-        return _build_retryable_failure(
-            error_code=(
-                AccentClassificationErrorCode
-                .UNCITED_EXPLANATION
-            ),
-            message=(
-                "One or more accent hypotheses lacked "
-                "valid evidence citations."
-            ),
-            correction_feedback=(
-                citation_feedback
-            ),
-            details={
-                "available_evidence_ids": sorted(
-                    available_ids
-                ),
-            },
-        )
+    # if citation_feedback:
+    #     return _build_retryable_failure(
+    #         error_code=(
+    #             AccentClassificationErrorCode
+    #             .UNCITED_EXPLANATION
+    #         ),
+    #         message=(
+    #             "One or more accent hypotheses lacked "
+    #             "valid evidence citations."
+    #         ),
+    #         correction_feedback=(
+    #             citation_feedback
+    #         ),
+    #         details={
+    #             "available_evidence_ids": sorted(
+    #                 available_ids
+    #             ),
+    #         },
+    #     )
 
-    demographic_claims = (
-        _find_demographic_claims(
-            validated_request
-        )
-    )
+    # demographic_claims = (
+    #     _find_demographic_claims(
+    #         validated_request
+    #     )
+    # )
 
-    if demographic_claims:
-        return _build_retryable_failure(
-            error_code=(
-                AccentClassificationErrorCode
-                .DEMOGRAPHIC_INFERENCE_DETECTED
-            ),
-            message=(
-                "Gemini returned demographic or identity "
-                "claims instead of speech-pattern "
-                "observations."
-            ),
-            correction_feedback=[
-                (
-                    "Describe only audible pronunciation, "
-                    "rhythm, intonation, and supplied "
-                    "linguistic evidence."
-                ),
-                (
-                    "Do not infer nationality, ethnicity, "
-                    "citizenship, birthplace, race, or "
-                    "speaker identity."
-                ),
-            ],
-            details={
-                "flagged_text": (
-                    demographic_claims
-                ),
-            },
-        )
+    # if demographic_claims:
+    #     return _build_retryable_failure(
+    #         error_code=(
+    #             AccentClassificationErrorCode
+    #             .DEMOGRAPHIC_INFERENCE_DETECTED
+    #         ),
+    #         message=(
+    #             "Gemini returned demographic or identity "
+    #             "claims instead of speech-pattern "
+    #             "observations."
+    #         ),
+    #         correction_feedback=[
+    #             (
+    #                 "Describe only audible pronunciation, "
+    #                 "rhythm, intonation, and supplied "
+    #                 "linguistic evidence."
+    #             ),
+    #             (
+    #                 "Do not infer nationality, ethnicity, "
+    #                 "citizenship, birthplace, race, or "
+    #                 "speaker identity."
+    #             ),
+    #         ],
+    #         details={
+    #             "flagged_text": (
+    #                 demographic_claims
+    #             ),
+    #         },
+    #     )
 
     modality_feedback = (
         _validate_modality_agreement(

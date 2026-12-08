@@ -1,0 +1,25 @@
+{
+  "status": "success",
+  "provider": "gemini",
+  "model_name": "gemini-2.5-flash",
+  "candidates": [
+    {
+      "candidate_id": "candidate_1",
+      "evidence_type": "grammar",
+      "observation": "Omission of the indefinite article before a singular countable noun predicate ('fish out of water')",
+      "transcript_text": "I was fish out of water",
+      "segment_id": "segment_24",
+      "suggested_varieties": [],
+      "explanation": "The idiom 'fish out of water' is used without the expected indefinite article 'a', which may be a characteristic feature of colloquial or fast-paced speech in certain contexts.",
+      "is_quoted_or_scripted": true,
+      "possible_transcription_error": true,
+      "is_generic_expression": false
+    }
+  ],
+  "detected_content_context": "read_speech",
+  "context_explanation": "The speaker is delivering a prepared, structured speech or presentation on interview strategies and career advice.",
+  "warnings": [
+    "Candidate 'candidate_2' did not quote the identified segment exactly and was removed."
+  ],
+  "error": null
+}

@@ -1,0 +1,13 @@
+{
+  "request_id": "agent2_to_agent5_live_integration",
+  "audio_path": "D:\\OneDrive - Coforge Limited\\Desktop\\multi_agent_accent_detection\\storage\\temp\\integration_83ce8825c2744acab4e515e9cda7979e\\normalized_audio.wav",
+  "audio_duration_seconds": 653.920375,
+  "sample_rate_hz": 16000,
+  "channels": 1,
+  "expected_single_speaker": true,
+  "speaker_status": "single_speaker",
+  "minimum_usable_speech_seconds": 10.0,
+  "target_usable_speech_seconds": 30.0,
+  "maximum_analyzed_speech_seconds": 60.0,
+  "feature_schema_version": "acoustic_features_v1"
+}

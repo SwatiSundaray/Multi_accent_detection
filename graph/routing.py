@@ -44,7 +44,11 @@ ParallelJoinRoute = Literal[
     "continue_to_agent5",
     "generate_failure_report",
 ]
-
+AccentClassificationRoute = Literal[
+    "continue_to_agent6",
+    
+    "generate_failure_report",
+]
 
 VIDEO_SUCCESS_STATUSES = {
     "success",
@@ -99,6 +103,17 @@ BRANCH_CONTROLLED_STATUSES = {
 
 
 BRANCH_FAILURE_STATUSES = {
+    "retryable_failure",
+    "terminal_failure",
+}
+ACCENT_CLASSIFICATION_CONTROLLED_STATUSES = {
+    "success",
+    "ambiguous",
+    "insufficient_evidence",
+}
+
+
+ACCENT_CLASSIFICATION_FAILURE_STATUSES = {
     "retryable_failure",
     "terminal_failure",
 }
@@ -869,8 +884,8 @@ def route_after_parallel_join(
     """
     Route after the Agent 3 and Agent 4 synchronization point.
 
-    During Phase 2, `continue_to_agent5` is mapped to END by the
-    workflow. Agent 5 will replace that temporary edge later.
+    Agent 5 runs after both Agent 3 and Agent 4 branches have
+    completed successfully or with controlled outcomes.
     """
 
     agent3_complete = state.get(
@@ -1024,3 +1039,336 @@ def route_after_parallel_join(
     )
 
     return "continue_to_agent5"
+def route_after_accent_classification(
+    state: AccentDetectionState,
+) -> AccentClassificationRoute:
+    """
+    Determine the next route after Agent 5.
+
+    Controlled classification outcomes continue to Agent 6:
+    - success
+    - ambiguous
+    - insufficient_evidence
+
+    Agent 5 already performs its one Gemini retry internally.
+    Therefore, a remaining retryable failure is routed to failure
+    reporting rather than rerunning the whole graph node.
+    """
+
+    result = state.get(
+        "accent_classification_result"
+    )
+
+    if not isinstance(
+        result,
+        dict,
+    ):
+        logger.error(
+            "Accent-classification routing failed because "
+            "accent_classification_result is missing or "
+            "invalid."
+        )
+
+        return "generate_failure_report"
+
+    status = result.get(
+        "status"
+    )
+
+    if (
+        not isinstance(
+            status,
+            str,
+        )
+        or not status.strip()
+    ):
+        logger.error(
+            "Accent-classification result status is "
+            "missing or invalid."
+        )
+
+        return "generate_failure_report"
+
+    status = status.strip()
+
+    state_status = state.get(
+        "accent_classification_status"
+    )
+
+    if state_status != status:
+        logger.error(
+            "Agent 5 result status %r does not match "
+            "accent_classification_status %r.",
+            status,
+            state_status,
+        )
+
+        return "generate_failure_report"
+
+    if (
+        status
+        in ACCENT_CLASSIFICATION_CONTROLLED_STATUSES
+    ):
+        if status == "success":
+            predicted_accent = state.get(
+                "predicted_accent"
+            )
+
+            hypotheses = (
+                state.get(
+                    "accent_hypotheses"
+                )
+                or []
+            )
+
+            top_two_margin = state.get(
+                "accent_top_two_margin"
+            )
+
+            confidence_band = state.get(
+                "accent_confidence_band"
+            )
+
+            requires_review = state.get(
+                "accent_requires_review"
+            )
+
+            if (
+                not isinstance(
+                    predicted_accent,
+                    str,
+                )
+                or not predicted_accent.strip()
+            ):
+                logger.error(
+                    "Agent 5 reported success without a "
+                    "predicted accent."
+                )
+
+                return "generate_failure_report"
+
+            if (
+                predicted_accent
+                in {
+                    "other",
+                    "uncertain",
+                }
+            ):
+                logger.error(
+                    "Agent 5 reported success with an "
+                    "abstention accent label: %r.",
+                    predicted_accent,
+                )
+
+                return "generate_failure_report"
+
+            if (
+                not isinstance(
+                    hypotheses,
+                    list,
+                )
+                or not hypotheses
+            ):
+                logger.error(
+                    "Agent 5 reported success without "
+                    "ranked hypotheses."
+                )
+
+                return "generate_failure_report"
+
+            if not _is_valid_score(
+                top_two_margin
+            ):
+                logger.error(
+                    "Agent 5 reported success with an "
+                    "invalid top-two margin."
+                )
+
+                return "generate_failure_report"
+
+            if confidence_band not in {
+                "low",
+                "medium",
+                "high",
+            }:
+                logger.error(
+                    "Agent 5 reported success with an "
+                    "invalid confidence band: %r.",
+                    confidence_band,
+                )
+
+                return "generate_failure_report"
+
+            if requires_review is not False:
+                logger.error(
+                    "A successful Agent 5 result cannot "
+                    "require review."
+                )
+
+                return "generate_failure_report"
+
+        elif status == "ambiguous":
+            predicted_accent = state.get(
+                "predicted_accent"
+            )
+
+            hypotheses = (
+                state.get(
+                    "accent_hypotheses"
+                )
+                or []
+            )
+
+            top_two_margin = state.get(
+                "accent_top_two_margin"
+            )
+
+            if predicted_accent is not None:
+                logger.error(
+                    "Agent 5 returned ambiguous but also "
+                    "forced a predicted accent."
+                )
+
+                return "generate_failure_report"
+
+            if (
+                state.get(
+                    "accent_requires_review"
+                )
+                is not True
+            ):
+                logger.error(
+                    "An ambiguous Agent 5 result must "
+                    "require review."
+                )
+
+                return "generate_failure_report"
+
+            if (
+                not isinstance(
+                    hypotheses,
+                    list,
+                )
+                or not hypotheses
+            ):
+                logger.error(
+                    "An ambiguous Agent 5 result must "
+                    "include ranked alternatives."
+                )
+
+                return "generate_failure_report"
+
+            if not _is_valid_score(
+                top_two_margin
+            ):
+                logger.error(
+                    "An ambiguous Agent 5 result contains "
+                    "an invalid top-two margin."
+                )
+
+                return "generate_failure_report"
+
+        elif status == "insufficient_evidence":
+            predicted_accent = state.get(
+                "predicted_accent"
+            )
+
+            limitations = (
+                state.get(
+                    "accent_limitations"
+                )
+                or []
+            )
+
+            confidence_band = state.get(
+                "accent_confidence_band"
+            )
+
+            if predicted_accent is not None:
+                logger.error(
+                    "An insufficient-evidence Agent 5 "
+                    "result cannot contain a predicted "
+                    "accent."
+                )
+
+                return "generate_failure_report"
+
+            if confidence_band != "low":
+                logger.error(
+                    "An insufficient-evidence Agent 5 "
+                    "result must have low confidence."
+                )
+
+                return "generate_failure_report"
+
+            if (
+                not isinstance(
+                    limitations,
+                    list,
+                )
+                or not limitations
+            ):
+                logger.error(
+                    "An insufficient-evidence Agent 5 "
+                    "result must include limitations."
+                )
+
+                return "generate_failure_report"
+
+        logger.info(
+            "Routing controlled Agent 5 outcome %s to "
+            "Agent 6.",
+            status,
+        )
+
+        return "continue_to_agent6"
+
+    if status == "retryable_failure":
+        attempt_count = state.get(
+            "accent_estimation_attempt_count",
+            0,
+        )
+
+        if (
+            not isinstance(
+                attempt_count,
+                int,
+            )
+            or isinstance(
+                attempt_count,
+                bool,
+            )
+            or attempt_count < 0
+        ):
+            logger.error(
+                "accent_estimation_attempt_count is "
+                "invalid."
+            )
+
+            return "generate_failure_report"
+
+        logger.warning(
+            "Agent 5 returned retryable_failure after "
+            "%s internal estimation attempt(s). The "
+            "Agent 5 retry is owned by the agent, so the "
+            "graph will not rerun the node.",
+            attempt_count,
+        )
+
+        return "generate_failure_report"
+
+    if status == "terminal_failure":
+        logger.info(
+            "Routing terminal Agent 5 failure to failure "
+            "reporting."
+        )
+
+        return "generate_failure_report"
+
+    logger.error(
+        "Accent-classification result contains an "
+        "unsupported status: %r",
+        status,
+    )
+
+    return "generate_failure_report"

@@ -1,0 +1,53 @@
+{
+  "status": "success",
+  "request_id": "agent5_live_integration_test",
+  "predicted_accent": "american_english",
+  "confidence_band": "high",
+  "hypotheses": [
+    {
+      "accent": "american_english",
+      "support_score": 0.95,
+      "supporting_evidence_ids": [
+        "acoustic_evidence_1",
+        "linguistic_evidence_1"
+      ],
+      "conflicting_evidence_ids": [],
+      "observations": [
+        "Rhotic pronunciation throughout words such as 'first', 'interview', 'for', and 'interview'",
+        "T-voicing in words like 'interview' and 'meeting'",
+        "General American vowel qualities and intonation patterns"
+      ]
+    },
+    {
+      "accent": "other",
+      "support_score": 0.1,
+      "supporting_evidence_ids": [
+        "acoustic_evidence_1"
+      ],
+      "conflicting_evidence_ids": [],
+      "observations": [
+        "Minor idiosyncrasies in pitch contour and theatrical narration style"
+      ]
+    }
+  ],
+  "top_support_score": 0.95,
+  "second_support_score": 0.1,
+  "top_two_margin": 0.85,
+  "supporting_evidence_ids": [
+    "acoustic_evidence_1",
+    "linguistic_evidence_1"
+  ],
+  "conflicting_evidence_ids": [],
+  "acoustic_reliability": 0.85,
+  "linguistic_reliability": 0.5,
+  "evidence_agreement": "agreeing",
+  "explanation": "The speaker exhibits a clear, rhotic American English accent characterized by standard American vowel production, rhoticity on 'r'-ful words, and flapping of intervocalic /t/. The acoustic evidence is strong and consistent throughout the audio recording.",
+  "requires_review": false,
+  "attempt_count": 1,
+  "warnings": [],
+  "limitations": [
+    "This integration test uses manually provided quality and reliability metadata.",
+    "The speech style is performative and narrative, which can slightly exaggerate prosodic contours."
+  ],
+  "error": null
+}

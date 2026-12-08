@@ -1,0 +1,65 @@
+{
+  "status": "success",
+  "request_id": "agent2_to_agent5_live_integration",
+  "predicted_accent": "american_english",
+  "confidence_band": "high",
+  "hypotheses": [
+    {
+      "accent": "american_english",
+      "support_score": 0.85,
+      "supporting_evidence_ids": [
+        "acoustic_evidence_1",
+        "acoustic_evidence_4"
+      ],
+      "conflicting_evidence_ids": [],
+      "observations": [
+        "Rhotic pronunciation across vowel-r sequences",
+        "T-flapping in words like interview and important",
+        "General American vowel qualities and intonation contours"
+      ]
+    },
+    {
+      "accent": "other",
+      "support_score": 0.15,
+      "supporting_evidence_ids": [
+        "acoustic_evidence_2"
+      ],
+      "conflicting_evidence_ids": [
+        "acoustic_evidence_1"
+      ],
+      "observations": [
+        "Slight hyper-articulation in pacing that deviates from standard conversational American rhythm"
+      ]
+    }
+  ],
+  "top_support_score": 0.85,
+  "second_support_score": 0.15,
+  "top_two_margin": 0.7,
+  "supporting_evidence_ids": [
+    "acoustic_evidence_1",
+    "acoustic_evidence_4"
+  ],
+  "conflicting_evidence_ids": [],
+  "acoustic_reliability": 1.0,
+  "linguistic_reliability": 0.0,
+  "evidence_agreement": "acoustic_only",
+  "explanation": "The speech sample exhibits standard General American English phonetic characteristics, notably consistent rhoticity and flapping of intervocalic alveolar stops. The acoustic evidence strongly supports American English.",
+  "requires_review": false,
+  "attempt_count": 2,
+  "warnings": [
+    "Gemini provided word timestamps but did not expose per-word language labels. The expected language was used as the segment-language fallback.",
+    "Source verification was rate-limited and can be retried.",
+    "125 speech interval(s) were excluded after distributed temporal selection applied the configured 60.0-second budget.",
+    "The selected speech reached the configured maximum analyzed-speech duration.",
+    "No fixed classifier feature-name schema was provided. Validation used the schema version and feature-group checks.",
+    "Agent 3 reported a usable status but no linguistic evidence records were supplied."
+  ],
+  "limitations": [
+    "The recording contains prepared language. Vocabulary and grammar may reflect the script rather than independent word choice.",
+    "Authoritative source verification could not be completed for one or more transcript-verified candidates after the configured retry attempts.",
+    "No evidence was accepted because authoritative source verification did not complete successfully.",
+    "High speaking style formality may mask regional sub-variations",
+    "No linguistic evidence items were cited, restricting the evaluation strictly to acoustic indicators."
+  ],
+  "error": null
+}

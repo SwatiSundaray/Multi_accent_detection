@@ -132,49 +132,41 @@ def _get_setting(
 
 
 def _resolve_api_key() -> str | None:
-    """Resolve the Gemini API key."""
+    """Resolve the Gemini API key from environment or settings."""
 
-    value = _get_setting(
-        "GEMINI_API_KEY",
-        "GOOGLE_API_KEY",
-        default=None,
-    )
-
-    if not isinstance(
-        value,
-        str,
-    ):
-        return None
-
-    normalized_value = value.strip()
-
-    return (
-        normalized_value
-        if normalized_value
-        else None
-    )
-
-
-def _resolve_model_name() -> str:
-    """Resolve the configured Agent 5 Gemini model."""
-
-    value = _get_setting(
-        "ACCENT_CLASSIFICATION_MODEL_NAME",
-        "GEMINI_ACCENT_MODEL_NAME",
-        "GEMINI_MODEL_NAME",
-        default=DEFAULT_MODEL_NAME,
+    environment_value = (
+        os.getenv("GEMINI_API_KEY")
+        or os.getenv("GOOGLE_API_KEY")
     )
 
     if (
-        not isinstance(
-            value,
-            str,
-        )
-        or not value.strip()
+        isinstance(environment_value, str)
+        and environment_value.strip()
     ):
-        return DEFAULT_MODEL_NAME
+        return environment_value.strip()
 
-    return value.strip()
+    try:
+        settings = get_settings()
+        api_key = settings.get_gemini_api_key()
+
+    except ValueError:
+        return None
+
+    except Exception:
+        logger.exception(
+            "The Gemini API key could not be loaded "
+            "from application settings."
+        )
+
+        return None
+
+    normalized_api_key = api_key.strip()
+
+    return (
+        normalized_api_key
+        if normalized_api_key
+        else None
+    )
 
 
 def _build_failure_result(
@@ -551,8 +543,12 @@ def _build_prompt(
         "does not fit the named categories.\n"
         "9. Cite only evidence IDs present in the supplied "
         "inventory.\n"
-        "10. Do not place one evidence ID in both supporting and "
-        "conflicting lists for the same hypothesis.\n"
+        #"10. Do not place one evidence ID in both supporting and "
+        #"conflicting lists for the same hypothesis.\n"
+        "10. Within one hypothesis, do not place the same "
+        "evidence ID in both supporting and conflicting lists. "
+        "The same evidence may support one hypothesis and conflict "
+        "with a different hypothesis.\n"
         "11. Keep observations specific to audible or supplied "
         "linguistic features.\n"
         "12. Do not calculate a final confidence band, final "
@@ -626,7 +622,29 @@ def _extract_estimate(
         )
     )
 
+def _resolve_model_name() -> str:
+    """Resolve the configured Agent 5 Gemini model."""
 
+    try:
+        settings = get_settings()
+        model_name = (
+            settings.accent_classification_model_name
+        )
+
+    except Exception:
+        logger.exception(
+            "Agent 5 model configuration could not be loaded."
+        )
+
+        return DEFAULT_MODEL_NAME
+
+    if (
+        not isinstance(model_name, str)
+        or not model_name.strip()
+    ):
+        return DEFAULT_MODEL_NAME
+
+    return model_name.strip()
 def estimate_accent_with_gemini(
     request: GeminiAccentEstimationRequest,
 ) -> GeminiAccentEstimationResult:
@@ -655,8 +673,9 @@ def estimate_accent_with_gemini(
     logger.info(
         "Gemini Accent Estimation Tool started"
     )
-
     model_name = _resolve_model_name()
+    
+
 
     try:
         validated_request = (
